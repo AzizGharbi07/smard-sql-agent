@@ -7,9 +7,11 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import health
+from app.api.routes import health, query, schema
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.services.schema_catalog import SchemaCatalog
+from app.services.sql_guardrail import SqlGuardrail
 
 logger = structlog.get_logger(__name__)
 
@@ -40,7 +42,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
         lifespan=lifespan,
     )
+    catalog = SchemaCatalog()
+    guardrail = SqlGuardrail(catalog=catalog, max_rows=cfg.sql_max_rows)
     app.state.settings = cfg
+    app.state.catalog = catalog
+    app.state.guardrail = guardrail
 
     app.add_middleware(
         CORSMiddleware,
@@ -60,6 +66,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     app.include_router(health.router)
+    app.include_router(schema.router)
+    app.include_router(query.router)
     return app
 
 
