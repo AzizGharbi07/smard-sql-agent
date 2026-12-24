@@ -31,6 +31,9 @@ jobs:
       - name: Run unit tests
         run: uv run pytest -m "not integration" --cov=app --cov-report=term-missing
 
+      - name: Run automated Text-to-SQL & Guardrail evaluation gate
+        run: uv run python eval/eval.py --mode offline --min-sql-valid 0.9 --min-exec-success 0.9 --min-guardrail-block 1.0 --max-false-blocks 0.0
+
   postgres-sandbox-integration:
     runs-on: ubuntu-latest
     services:

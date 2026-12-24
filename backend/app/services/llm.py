@@ -256,6 +256,14 @@ class MockSqlLlmClient:
                 "ORDER BY run_date_utc ASC",
                 "Query daily pipeline reliability and quarantine rates.",
             )
+        if ("average" in q and "overall" in q) or ("summary" in q and "kpi" in q):
+            return (
+                "SELECT ROUND(AVG(renewable_share_pct), 2) AS avg_renewable_share_pct, "
+                "ROUND(AVG(avg_price_eur_mwh), 2) AS mean_price_eur_mwh, "
+                "SUM(negative_price_hours) AS total_negative_price_hours "
+                "FROM marts.mart_daily_energy_summary",
+                "Compute headline KPIs across the full 14-day window.",
+            )
         if "negative" in q or "negativ" in q:
             return (
                 "SELECT timestamp_utc, date_utc, hour_utc, day_ahead_price_eur_mwh, "
@@ -311,14 +319,6 @@ class MockSqlLlmClient:
                 "FROM marts.mart_daily_energy_summary "
                 "ORDER BY date_utc ASC",
                 "Retrieve daily average price with week-over-week delta.",
-            )
-        if "average" in q and "overall" in q or ("summary" in q and "kpi" in q):
-            return (
-                "SELECT ROUND(AVG(renewable_share_pct), 2) AS avg_renewable_share_pct, "
-                "ROUND(AVG(avg_price_eur_mwh), 2) AS mean_price_eur_mwh, "
-                "SUM(negative_price_hours) AS total_negative_price_hours "
-                "FROM marts.mart_daily_energy_summary",
-                "Compute headline KPIs across the full 14-day window.",
             )
         # Default: daily renewable share & average day-ahead price
         return (

@@ -1,6 +1,6 @@
 [project]
 name = "smard-sql-agent"
-version = "0.1.0"
+version = "1.0.0"
 description = "Guardrailed Text-to-SQL and observability agent for the German SMARD energy database (Project 1)."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
