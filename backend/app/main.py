@@ -69,7 +69,7 @@ def create_app(
 
     app = FastAPI(
         title="SMARD Guardrailed Text-to-SQL & Observability Agent",
-        version="0.3.0",
+        version="1.0.0",
         description=(
             "Safe, deterministic, and observable LangGraph Text-to-SQL agent "
             "connected to Project 1's German electricity (SMARD) PostgreSQL database."
