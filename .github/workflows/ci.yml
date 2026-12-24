@@ -30,3 +30,81 @@ jobs:
 
       - name: Run unit tests
         run: uv run pytest -m "not integration" --cov=app --cov-report=term-missing
+
+  postgres-sandbox-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: smard_app
+          POSTGRES_PASSWORD: smard_dev_password
+          POSTGRES_DB: smard_elt
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U smard_app -d smard_elt"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ADMIN_DATABASE_URL: postgresql+psycopg://smard_app:smard_dev_password@localhost:5432/smard_elt
+      ANALYTICS_DATABASE_URL: postgresql+psycopg://smard_ro:smard_ro_password@localhost:5432/smard_elt
+      OPS_DATABASE_URL: postgresql+psycopg://agent_ops_app:agent_ops_password@localhost:5432/smard_elt
+      PGPASSWORD: smard_dev_password
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --dev
+
+      - name: Install psql client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Apply SMARD & agent_ops schema initialization scripts
+        run: |
+          psql -h localhost -U smard_app -d smard_elt -v ON_ERROR_STOP=1 -f docker/postgres/01_smard_schema_and_roles.sql
+          psql -h localhost -U smard_app -d smard_elt -v ON_ERROR_STOP=1 -f docker/postgres/02_smard_marts_views_tables.sql
+
+      - name: Seed sample SMARD database (idempotency check)
+        run: |
+          uv run python scripts/seed_db.py --days 14
+          uv run python scripts/seed_db.py --days 14
+
+      - name: Run PostgreSQL sandbox integration tests
+        run: uv run pytest -m integration -v
+
+  frontend-typecheck-test-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck TypeScript
+        run: npm run typecheck
+
+      - name: Run Vitest tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build

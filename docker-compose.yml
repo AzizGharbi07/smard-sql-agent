@@ -1,0 +1,128 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: smard_sql_agent_db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-smard_elt}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-smard_app}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-smard_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-smard_app} -d ${POSTGRES_DB:-smard_elt}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  seed:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["uv", "run", "--no-sync", "python", "scripts/seed_db.py", "--days", "14"]
+    environment:
+      ADMIN_DATABASE_URL: postgresql+psycopg://${POSTGRES_ADMIN_USER:-smard_app}:${POSTGRES_ADMIN_PASSWORD:-smard_dev_password}@postgres:5432/${POSTGRES_DB:-smard_elt}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      APP_NAME: ${APP_NAME:-smard-sql-agent}
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:7b}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      # Strictly least-privilege runtime roles (no DDL, no writes to SMARD schemas).
+      ANALYTICS_DATABASE_URL: postgresql+psycopg://${POSTGRES_RO_USER:-smard_ro}:${POSTGRES_RO_PASSWORD:-smard_ro_password}@postgres:5432/${POSTGRES_DB:-smard_elt}
+      OPS_DATABASE_URL: postgresql+psycopg://${POSTGRES_OPS_USER:-agent_ops_app}:${POSTGRES_OPS_PASSWORD:-agent_ops_password}@postgres:5432/${POSTGRES_DB:-smard_elt}
+      SQL_MAX_ROWS: ${SQL_MAX_ROWS:-200}
+      SQL_TIMEOUT_MS: ${SQL_TIMEOUT_MS:-5000}
+      AGENT_MAX_RETRIES: ${AGENT_MAX_RETRIES:-2}
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://langfuse:3000}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173"]}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "uv",
+          "run",
+          "--no-sync",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  langfuse:
+    image: langfuse/langfuse:2
+    profiles: ["langfuse"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_ADMIN_USER:-smard_app}:${POSTGRES_ADMIN_PASSWORD:-smard_dev_password}@postgres:5432/langfuse
+      NEXTAUTH_URL: http://localhost:3000
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-dev-nextauth-secret-change-me-32chars}
+      SALT: ${LANGFUSE_SALT:-dev-salt-change-me-32characters-ok}
+      TELEMETRY_ENABLED: "false"
+      LANGFUSE_INIT_ORG_ID: smard-demo-org
+      LANGFUSE_INIT_ORG_NAME: SMARD Analytics
+      LANGFUSE_INIT_PROJECT_ID: smard-sql-agent
+      LANGFUSE_INIT_PROJECT_NAME: SMARD SQL Agent
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-pk-lf-local-smard-demo}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-sk-lf-local-smard-demo}
+      LANGFUSE_INIT_USER_EMAIL: admin@smard.local
+      LANGFUSE_INIT_USER_NAME: Admin
+      LANGFUSE_INIT_USER_PASSWORD: change-me-local
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-llm"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  postgres_data:
+  ollama_data:
