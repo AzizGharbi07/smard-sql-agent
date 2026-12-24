@@ -49,7 +49,12 @@ def test_seed_dataset_is_deterministic_with_negative_prices() -> None:
 
 
 def test_health_endpoint_sets_request_id() -> None:
-    app = create_app(Settings(llm_provider="mock", langfuse_enabled=False))
+    from app.db.ops import InMemoryTraceRepository
+
+    app = create_app(
+        Settings(llm_provider="mock", langfuse_enabled=False),
+        trace_repo=InMemoryTraceRepository(),
+    )
     client = TestClient(app)
     resp = client.get("/health")
     assert resp.status_code == 200
